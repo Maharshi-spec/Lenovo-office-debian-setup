@@ -1,40 +1,88 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -eEuo pipefail
 
-echo "=== Starting Debian 13 LXQt Office Setup ==="
+# Colors for status and errors
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+YELLOW='\033[1;33m'
+RED='\033[1;31m'
+NC='\033[0m'
 
-# 1. Update package lists & core tools
+TOTAL_STEPS=12
+CURRENT_STEP=0
+CURRENT_DESC="Initializing"
+
+# Error handler: shows exact failure details and prevents reboot
+on_error() {
+  local exit_code=$?
+  local line_no=$1
+  local failed_cmd=$2
+  echo -e "\n${RED}======================================================"
+  echo -e " [ERROR] Setup failed at Step ${CURRENT_STEP}/${TOTAL_STEPS}: ${CURRENT_DESC}"
+  echo -e " Line: ${line_no} | Exit Code: ${exit_code}"
+  echo -e " Command: ${failed_cmd}"
+  echo -e "======================================================${NC}"
+  exit "$exit_code"
+}
+trap 'on_error $LINENO "$BASH_COMMAND"' ERR
+
+# Progress bar helper
+step() {
+  CURRENT_STEP=$((CURRENT_STEP + 1))
+  CURRENT_DESC="$1"
+  local percent=$((CURRENT_STEP * 100 / TOTAL_STEPS))
+  local filled=$((percent / 5))
+  local empty=$((20 - filled))
+  local bar
+  bar="$(printf '%*s' "$filled" '' | tr ' ' '#')$(printf '%*s' "$empty" '' | tr ' ' '-')"
+  echo -e "\n${CYAN}======================================================"
+  echo -e " [${bar}] ${percent}% (Step ${CURRENT_STEP}/${TOTAL_STEPS}) — ${CURRENT_DESC}"
+  echo -e "======================================================${NC}\n"
+}
+
+# Ask for sudo once and keep it alive during the script
+sudo -v
+(while true; do sudo -n true; sleep 50; kill -0 "$$" || exit; done) 2>/dev/null &
+
+# Step 1
+step "Updating package lists & core tools"
 sudo apt update
 sudo apt install -y curl wget gpg ca-certificates git make
 
-# 2. Install LXQt desktop, login manager, and network tools
+# Step 2
+step "Installing LXQt desktop, LightDM & NetworkManager"
 sudo apt install -y \
   lxqt lightdm network-manager nm-tray
 
-# 3. Install Bluetooth, audio, USB auto-mount (NTFS/exFAT), and printing
+# Step 3
+step "Installing Bluetooth, audio, USB auto-mount & printing"
 sudo apt install -y \
   bluetooth bluez blueman pipewire-audio \
   udisks2 gvfs gvfs-backends exfatprogs ntfs-3g \
   cups system-config-printer
 
-# 4. Install ThinkPad power, AMD graphics/video acceleration, fonts, archives, HDMI layout
+# Step 4
+step "Installing ThinkPad power, AMD graphics, fonts & utilities"
 sudo apt install -y \
   tlp tlp-rdw \
   amd64-microcode firmware-amd-graphics mesa-va-drivers \
   fonts-liberation fonts-noto-color-emoji \
   zip unzip p7zip-full arandr
 
-# 5. Install office apps & everyday tools (Camera + Calculator + PDF Editor)
+# Step 5
+step "Installing LibreOffice, VLC, Xournal++, Camera & Calculator"
 sudo apt install -y \
   libreoffice vlc xournalpp \
   guvcview galculator
 
-# 6. Protect core LXQt and remove Firefox ESR
+# Step 6
+step "Protecting core LXQt & removing Firefox ESR"
 sudo apt-mark manual lxqt-core
 sudo apt purge -y firefox-esr || true
 sudo apt autoremove --purge -y
 
-# 7. Install Brave Browser (Official APT Repo)
+# Step 7
+step "Installing Brave Browser"
 sudo curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg \
   https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main" \
@@ -42,7 +90,8 @@ echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] http
 sudo apt update
 sudo apt install -y brave-browser
 
-# 8. Install Cloudflare WARP (Free, lightweight, no-login VPN)
+# Step 8
+step "Installing Cloudflare WARP (Free No-Login VPN)"
 . /etc/os-release
 curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg \
   | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
@@ -56,7 +105,8 @@ sleep 2
 warp-cli --accept-tos registration new || true
 warp-cli disconnect || true
 
-# 9. Create Lightweight Brave Web Apps (0 MB RAM when closed; only start when clicked)
+# Step 9
+step "Creating 15 Lightweight Brave Web Apps"
 APP_DIR="$HOME/.local/share/applications"
 ICON_DIR="$HOME/.local/share/icons/webapps"
 mkdir -p "$APP_DIR" "$ICON_DIR"
@@ -69,6 +119,7 @@ create_webapp() {
   local category="${5:-Network;}"
   local icon_path="$ICON_DIR/${id}.png"
 
+  echo "  -> Creating web app: ${name}"
   curl -fsSL "https://www.google.com/s2/favicons?domain=${domain}&sz=128" -o "$icon_path" || true
   local icon_ref="$icon_path"
   if [[ ! -s "$icon_path" ]]; then
@@ -88,26 +139,26 @@ StartupNotify=true
 EOF
 }
 
-create_webapp "zoom"       "Zoom"           "https://app.zoom.us/wc"        "zoom.us"              "Network;"
-create_webapp "chatgpt"    "ChatGPT"        "https://chatgpt.com"           "chatgpt.com"          "Network;"
-create_webapp "claude"     "Claude"         "https://claude.ai"             "claude.ai"            "Network;"
-create_webapp "canva"      "Canva"          "https://www.canva.com"         "canva.com"            "Graphics;Network;"
-create_webapp "youtube"    "YouTube"        "https://www.youtube.com"       "youtube.com"          "AudioVideo;Network;"
-create_webapp "whatsapp"   "WhatsApp Web"   "https://web.whatsapp.com"      "web.whatsapp.com"     "Network;"
-create_webapp "gemini"     "Google Gemini"   "https://gemini.google.com"    "gemini.google.com"    "Network;"
-create_webapp "gmail"      "Gmail"           "https://mail.google.com"      "mail.google.com"      "Network;"
-create_webapp "gdrive"     "Google Drive"    "https://drive.google.com"     "drive.google.com"     "Office;Network;"
-create_webapp "gdocs"      "Google Docs"     "https://docs.google.com"      "docs.google.com"      "Office;Network;"
-create_webapp "gsheets"    "Google Sheets"   "https://sheets.google.com"    "sheets.google.com"    "Office;Network;"
-create_webapp "gmeet"      "Google Meet"     "https://meet.google.com"      "meet.google.com"      "Network;"
-create_webapp "gcalendar"  "Google Calendar" "https://calendar.google.com"  "calendar.google.com"  "Office;Network;"
-create_webapp "gmaps"      "Google Maps"     "https://maps.google.com"      "maps.google.com"      "Network;"
-create_webapp "gphotos"    "Google Photos"   "https://photos.google.com"    "photos.google.com"    "Graphics;Network;"
+create_webapp "zoom"       "Zoom"            "https://app.zoom.us/wc"        "zoom.us"              "Network;"
+create_webapp "chatgpt"    "ChatGPT"         "https://chatgpt.com"           "chatgpt.com"          "Network;"
+create_webapp "claude"     "Claude"          "https://claude.ai"             "claude.ai"            "Network;"
+create_webapp "canva"      "Canva"           "https://www.canva.com"         "canva.com"            "Graphics;Network;"
+create_webapp "youtube"    "YouTube"         "https://www.youtube.com"       "youtube.com"          "AudioVideo;Network;"
+create_webapp "whatsapp"   "WhatsApp Web"    "https://web.whatsapp.com"      "web.whatsapp.com"     "Network;"
+create_webapp "gemini"     "Google Gemini"   "https://gemini.google.com"     "gemini.google.com"    "Network;"
+create_webapp "gmail"      "Gmail"           "https://mail.google.com"       "mail.google.com"      "Network;"
+create_webapp "gdrive"     "Google Drive"    "https://drive.google.com"      "drive.google.com"     "Office;Network;"
+create_webapp "gdocs"      "Google Docs"     "https://docs.google.com"       "docs.google.com"      "Office;Network;"
+create_webapp "gsheets"    "Google Sheets"   "https://sheets.google.com"     "sheets.google.com"    "Office;Network;"
+create_webapp "gmeet"      "Google Meet"     "https://meet.google.com"       "meet.google.com"      "Network;"
+create_webapp "gcalendar"  "Google Calendar" "https://calendar.google.com"   "calendar.google.com"  "Office;Network;"
+create_webapp "gmaps"      "Google Maps"     "https://maps.google.com"       "maps.google.com"      "Network;"
+create_webapp "gphotos"    "Google Photos"   "https://photos.google.com"     "photos.google.com"    "Graphics;Network;"
 
 update-desktop-database "$APP_DIR" 2>/dev/null || true
 
-# 10. Configure Custom LXQt Keyboard Shortcuts
-echo "=== Configuring LXQt Keyboard Shortcuts ==="
+# Step 10
+step "Configuring Custom LXQt Keyboard Shortcuts"
 LXQT_DIR="$HOME/.config/lxqt"
 GKS_FILE="$LXQT_DIR/globalkeyshortcuts.conf"
 mkdir -p "$LXQT_DIR"
@@ -154,8 +205,8 @@ Exec=systemctl, reboot
 EOF
 fi
 
-# 11. Universal Windows-Style Touchpad & Gestures (Works on any X11 laptop hardware)
-echo "=== Setting up Universal Touchpad & Windows-Style Gestures ==="
+# Step 11
+step "Setting up Universal Touchpad & Windows-Style Gestures"
 sudo apt install -y libinput-tools xdotool wmctrl
 
 sudo mkdir -p /etc/X11/xorg.conf.d
@@ -205,10 +256,14 @@ Terminal=false
 X-GNOME-Autostart-enabled=true
 EOF
 
-# 12. Enable system services and boot into graphical desktop
+# Step 12
+step "Enabling System Services & Finalizing"
 sudo systemctl enable NetworkManager bluetooth cups tlp
 sudo systemctl set-default graphical.target
 
-echo "=== Setup Complete! Rebooting in 5 seconds... ==="
+echo -e "\n${GREEN}======================================================"
+echo -e " [####################] 100% — Setup Complete!"
+echo -e " Rebooting in 5 seconds... (Press Ctrl+C to cancel)"
+echo -e "======================================================${NC}"
 sleep 5
 sudo reboot
