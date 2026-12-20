@@ -8,7 +8,8 @@ YELLOW='\033[1;33m'
 RED='\033[1;31m'
 NC='\033[0m'
 
-TOTAL_STEPS=12
+REPO_RAW_URL="https://raw.githubusercontent.com/Maharshi-spec/Lenovo-office-debian-setup/main"
+TOTAL_STEPS=13
 CURRENT_STEP=0
 CURRENT_DESC="Initializing"
 
@@ -117,10 +118,17 @@ create_webapp() {
   local url="$3"
   local domain="$4"
   local category="${5:-Network;}"
+  local fallback_icon_url="${6:-}"
   local icon_path="$ICON_DIR/${id}.png"
 
   echo "  -> Creating web app: ${name}"
-  curl -fsSL "https://www.google.com/s2/favicons?domain=${domain}&sz=128" -o "$icon_path" || true
+  rm -f "$icon_path"
+  curl -fsSL -A "Mozilla/5.0" "https://www.google.com/s2/favicons?domain=${domain}&sz=128" -o "$icon_path" || true
+
+  if [[ ! -s "$icon_path" && -n "$fallback_icon_url" ]]; then
+    curl -fsSL -A "Mozilla/5.0" "$fallback_icon_url" -o "$icon_path" || true
+  fi
+
   local icon_ref="$icon_path"
   if [[ ! -s "$icon_path" ]]; then
     icon_ref="brave-browser"
@@ -137,6 +145,13 @@ Terminal=false
 Categories=${category}
 StartupNotify=true
 EOF
+  chmod +x "$APP_DIR/webapp-${id}.desktop"
+
+  # If user already copied this shortcut to ~/Desktop, refresh it too
+  if [[ -f "$HOME/Desktop/webapp-${id}.desktop" ]]; then
+    cp "$APP_DIR/webapp-${id}.desktop" "$HOME/Desktop/webapp-${id}.desktop"
+    chmod +x "$HOME/Desktop/webapp-${id}.desktop"
+  fi
 }
 
 create_webapp "zoom"       "Zoom"            "https://app.zoom.us/wc"        "zoom.us"              "Network;"
@@ -144,7 +159,7 @@ create_webapp "chatgpt"    "ChatGPT"         "https://chatgpt.com"           "ch
 create_webapp "claude"     "Claude"          "https://claude.ai"             "claude.ai"            "Network;"
 create_webapp "canva"      "Canva"           "https://www.canva.com"         "canva.com"            "Graphics;Network;"
 create_webapp "youtube"    "YouTube"         "https://www.youtube.com"       "youtube.com"          "AudioVideo;Network;"
-create_webapp "whatsapp"   "WhatsApp Web"    "https://web.whatsapp.com"      "web.whatsapp.com"     "Network;"
+create_webapp "whatsapp"   "WhatsApp Web"    "https://web.whatsapp.com"      "whatsapp.com"         "Network;" "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6b/WhatsApp.svg/128px-WhatsApp.svg.png"
 create_webapp "gemini"     "Google Gemini"   "https://gemini.google.com"     "gemini.google.com"    "Network;"
 create_webapp "gmail"      "Gmail"           "https://mail.google.com"       "mail.google.com"      "Network;"
 create_webapp "gdrive"     "Google Drive"    "https://drive.google.com"      "drive.google.com"     "Office;Network;"
@@ -257,6 +272,57 @@ X-GNOME-Autostart-enabled=true
 EOF
 
 # Step 12
+step "Configuring Instant-Launch Desktop Icons & Custom Wallpaper"
+WALLPAPER_DIR="$HOME/.local/share/wallpapers"
+mkdir -p "$WALLPAPER_DIR"
+WALLPAPER_PATH=""
+
+if curl -fsSL "${REPO_RAW_URL}/wallpaper.jpg" -o "${WALLPAPER_DIR}/office-wallpaper.jpg" && [[ -s "${WALLPAPER_DIR}/office-wallpaper.jpg" ]]; then
+  WALLPAPER_PATH="${WALLPAPER_DIR}/office-wallpaper.jpg"
+  echo "  -> Downloaded wallpaper.jpg"
+elif curl -fsSL "${REPO_RAW_URL}/wallpaper.png" -o "${WALLPAPER_DIR}/office-wallpaper.png" && [[ -s "${WALLPAPER_DIR}/office-wallpaper.png" ]]; then
+  WALLPAPER_PATH="${WALLPAPER_DIR}/office-wallpaper.png"
+  echo "  -> Downloaded wallpaper.png"
+else
+  echo -e "  ${YELLOW}-> No wallpaper.jpg or wallpaper.png found in repo; keeping current wallpaper.${NC}"
+fi
+
+# Make any existing Desktop shortcuts executable so they don't show the '!' badge
+if [[ -d "$HOME/Desktop" ]]; then
+  chmod +x "$HOME/Desktop/"*.desktop 2>/dev/null || true
+fi
+
+# Stop pcmanfm-qt briefly so it doesn't overwrite our config on reboot
+pkill pcmanfm-qt 2>/dev/null || true
+
+# Enable QuickExec (no "Execute file" popup) and apply wallpaper in PCManFM-Qt config
+python3 - "$WALLPAPER_PATH" <<'PYEOF'
+import configparser, os, sys
+
+wallpaper = sys.argv[1]
+conf_path = os.path.expanduser("~/.config/pcmanfm-qt/lxqt/settings.conf")
+os.makedirs(os.path.dirname(conf_path), exist_ok=True)
+
+cfg = configparser.RawConfigParser()
+cfg.optionxform = str
+if os.path.exists(conf_path):
+    cfg.read(conf_path)
+
+if not cfg.has_section("Behavior"):
+    cfg.add_section("Behavior")
+cfg.set("Behavior", "QuickExec", "true")
+
+if wallpaper:
+    if not cfg.has_section("Desktop"):
+        cfg.add_section("Desktop")
+    cfg.set("Desktop", "Wallpaper", wallpaper)
+    cfg.set("Desktop", "WallpaperMode", "crop")
+
+with open(conf_path, "w") as f:
+    cfg.write(f, space_around_delimiters=False)
+PYEOF
+
+# Step 13
 step "Enabling System Services & Finalizing"
 sudo systemctl enable NetworkManager bluetooth cups tlp
 sudo systemctl set-default graphical.target
