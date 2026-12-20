@@ -51,9 +51,9 @@ sudo apt update
 sudo apt install -y curl wget gpg ca-certificates git make
 
 # Step 2
-step "Installing LXQt desktop, LightDM & NetworkManager"
+step "Installing LXQt desktop, LightDM & Windows-style NetworkManager UI"
 sudo apt install -y \
-  lxqt lightdm network-manager nm-tray
+  lxqt lightdm network-manager network-manager-applet nm-connection-editor
 
 # Step 3
 step "Installing Bluetooth, audio, USB auto-mount & printing"
@@ -63,7 +63,7 @@ sudo apt install -y \
   cups system-config-printer
 
 # Step 4
-step "Installing ThinkPad power, AMD graphics, fonts & utilities"
+step "Installing ThinkPad power, AMD graphics/HDMI, fonts & utilities"
 sudo apt install -y \
   tlp tlp-rdw \
   amd64-microcode firmware-amd-graphics mesa-va-drivers \
@@ -77,9 +77,9 @@ sudo apt install -y \
   guvcview galculator
 
 # Step 6
-step "Protecting core LXQt & removing Firefox ESR"
+step "Protecting core LXQt & removing Firefox ESR and old nm-tray"
 sudo apt-mark manual lxqt-core
-sudo apt purge -y firefox-esr || true
+sudo apt purge -y firefox-esr nm-tray || true
 sudo apt autoremove --purge -y
 
 # Step 7
@@ -147,7 +147,6 @@ StartupNotify=true
 EOF
   chmod +x "$APP_DIR/webapp-${id}.desktop"
 
-  # If user already copied this shortcut to ~/Desktop, refresh it too
   if [[ -f "$HOME/Desktop/webapp-${id}.desktop" ]]; then
     cp "$APP_DIR/webapp-${id}.desktop" "$HOME/Desktop/webapp-${id}.desktop"
     chmod +x "$HOME/Desktop/webapp-${id}.desktop"
@@ -173,7 +172,7 @@ create_webapp "gphotos"    "Google Photos"   "https://photos.google.com"     "ph
 update-desktop-database "$APP_DIR" 2>/dev/null || true
 
 # Step 10
-step "Configuring Custom LXQt Keyboard Shortcuts"
+step "Configuring Custom LXQt Keyboard Shortcuts (including Super+P for HDMI/Projector)"
 LXQT_DIR="$HOME/.config/lxqt"
 GKS_FILE="$LXQT_DIR/globalkeyshortcuts.conf"
 mkdir -p "$LXQT_DIR"
@@ -217,6 +216,16 @@ Exec=systemctl, poweroff
 Comment=Restart System
 Enabled=true
 Exec=systemctl, reboot
+EOF
+fi
+
+if ! grep -q "Meta%2BP.107" "$GKS_FILE" 2>/dev/null; then
+  cat >> "$GKS_FILE" <<'EOF'
+
+[Meta%2BP.107]
+Comment=Display and Projector Settings (HDMI)
+Enabled=true
+Exec=lxqt-config-monitor
 EOF
 fi
 
@@ -272,7 +281,7 @@ X-GNOME-Autostart-enabled=true
 EOF
 
 # Step 12
-step "Configuring Instant-Launch Desktop Icons & Custom Wallpaper"
+step "Configuring Instant-Launch Icons, Custom Wallpaper & Larger Taskbar"
 WALLPAPER_DIR="$HOME/.local/share/wallpapers"
 mkdir -p "$WALLPAPER_DIR"
 WALLPAPER_PATH=""
@@ -287,43 +296,65 @@ else
   echo -e "  ${YELLOW}-> No wallpaper.jpg or wallpaper.png found in repo; keeping current wallpaper.${NC}"
 fi
 
-# Make any existing Desktop shortcuts executable so they don't show the '!' badge
 if [[ -d "$HOME/Desktop" ]]; then
   chmod +x "$HOME/Desktop/"*.desktop 2>/dev/null || true
 fi
 
-# Stop pcmanfm-qt briefly so it doesn't overwrite our config on reboot
+# Stop pcmanfm-qt and lxqt-panel briefly so they don't overwrite our configs on reboot
 pkill pcmanfm-qt 2>/dev/null || true
+pkill lxqt-panel 2>/dev/null || true
 
-# Enable QuickExec (no "Execute file" popup) and apply wallpaper in PCManFM-Qt config
+# Apply QuickExec (instant desktop launch), Wallpaper, and larger Taskbar (42px)
 python3 - "$WALLPAPER_PATH" <<'PYEOF'
 import configparser, os, sys
 
 wallpaper = sys.argv[1]
-conf_path = os.path.expanduser("~/.config/pcmanfm-qt/lxqt/settings.conf")
-os.makedirs(os.path.dirname(conf_path), exist_ok=True)
 
+# 1. PCManFM-Qt: Instant desktop icon launch + Wallpaper
+pcman_conf = os.path.expanduser("~/.config/pcmanfm-qt/lxqt/settings.conf")
+os.makedirs(os.path.dirname(pcman_conf), exist_ok=True)
 cfg = configparser.RawConfigParser()
 cfg.optionxform = str
-if os.path.exists(conf_path):
-    cfg.read(conf_path)
-
+if os.path.exists(pcman_conf):
+    cfg.read(pcman_conf)
 if not cfg.has_section("Behavior"):
     cfg.add_section("Behavior")
 cfg.set("Behavior", "QuickExec", "true")
-
 if wallpaper:
     if not cfg.has_section("Desktop"):
         cfg.add_section("Desktop")
     cfg.set("Desktop", "Wallpaper", wallpaper)
     cfg.set("Desktop", "WallpaperMode", "crop")
-
-with open(conf_path, "w") as f:
+with open(pcman_conf, "w") as f:
     cfg.write(f, space_around_delimiters=False)
+
+# 2. LXQt Panel: Larger Windows-sized taskbar (42px height, 28px icons)
+panel_conf = os.path.expanduser("~/.config/lxqt/panel.conf")
+os.makedirs(os.path.dirname(panel_conf), exist_ok=True)
+pcfg = configparser.RawConfigParser()
+pcfg.optionxform = str
+if os.path.exists(panel_conf):
+    pcfg.read(panel_conf)
+elif os.path.exists("/etc/xdg/lxqt/panel.conf"):
+    pcfg.read("/etc/xdg/lxqt/panel.conf")
+if not pcfg.has_section("panel1"):
+    pcfg.add_section("panel1")
+pcfg.set("panel1", "panelSize", "42")
+pcfg.set("panel1", "iconSize", "28")
+with open(panel_conf, "w") as f:
+    pcfg.write(f, space_around_delimiters=False)
 PYEOF
 
 # Step 13
-step "Enabling System Services & Finalizing"
+step "Handing Wi-Fi & Ethernet to NetworkManager & Finalizing"
+sudo cp -n /etc/network/interfaces /etc/network/interfaces.bak 2>/dev/null || true
+sudo tee /etc/network/interfaces > /dev/null <<'EOF'
+source /etc/network/interfaces.d/*
+
+auto lo
+iface lo inet loopback
+EOF
+
 sudo systemctl enable NetworkManager bluetooth cups tlp
 sudo systemctl set-default graphical.target
 
