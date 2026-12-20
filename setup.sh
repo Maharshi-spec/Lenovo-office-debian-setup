@@ -9,11 +9,10 @@ RED='\033[1;31m'
 NC='\033[0m'
 
 REPO_RAW_URL="https://raw.githubusercontent.com/Maharshi-spec/Lenovo-office-debian-setup/main"
-TOTAL_STEPS=13
+TOTAL_STEPS=14
 CURRENT_STEP=0
 CURRENT_DESC="Initializing"
 
-# Error handler: shows exact failure details and prevents reboot
 on_error() {
   local exit_code=$?
   local line_no=$1
@@ -27,7 +26,6 @@ on_error() {
 }
 trap 'on_error $LINENO "$BASH_COMMAND"' ERR
 
-# Progress bar helper
 step() {
   CURRENT_STEP=$((CURRENT_STEP + 1))
   CURRENT_DESC="$1"
@@ -41,7 +39,6 @@ step() {
   echo -e "======================================================${NC}\n"
 }
 
-# Ask for sudo once and keep it alive during the script
 sudo -v
 (while true; do sudo -n true; sleep 50; kill -0 "$$" || exit; done) 2>/dev/null &
 
@@ -63,9 +60,9 @@ sudo apt install -y \
   cups system-config-printer
 
 # Step 4
-step "Installing ThinkPad power, AMD graphics/HDMI, fonts & utilities"
+step "Installing ThinkPad power, firmware updater (fwupd), AMD graphics & utilities"
 sudo apt install -y \
-  tlp tlp-rdw \
+  tlp tlp-rdw fwupd \
   amd64-microcode firmware-amd-graphics mesa-va-drivers \
   fonts-liberation fonts-noto-color-emoji \
   zip unzip p7zip-full arandr
@@ -169,9 +166,40 @@ create_webapp "gcalendar"  "Google Calendar" "https://calendar.google.com"   "ca
 create_webapp "gmaps"      "Google Maps"     "https://maps.google.com"       "maps.google.com"      "Network;"
 create_webapp "gphotos"    "Google Photos"   "https://photos.google.com"     "photos.google.com"    "Graphics;Network;"
 
+# Step 10
+step "Installing 'Update Everything' App & Icon"
+sudo curl -fsSL "${REPO_RAW_URL}/update-everything.sh" -o /usr/local/bin/update-everything
+sudo chmod +x /usr/local/bin/update-everything
+
+UPD_ICON_PATH="$ICON_DIR/update-everything.png"
+curl -fsSL "${REPO_RAW_URL}/update-everything.png" -o "$UPD_ICON_PATH" || true
+UPD_ICON_REF="$UPD_ICON_PATH"
+if [[ ! -s "$UPD_ICON_PATH" ]]; then
+  UPD_ICON_REF="system-software-update"
+fi
+
+cat > "$APP_DIR/update-everything.desktop" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Update Everything
+Comment=Update system, all apps, firmware, and touchpad gestures
+Exec=qterminal -e /usr/local/bin/update-everything
+Icon=${UPD_ICON_REF}
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
+EOF
+chmod +x "$APP_DIR/update-everything.desktop"
+
+# Also place a one-click shortcut on the Desktop
+mkdir -p "$HOME/Desktop"
+cp "$APP_DIR/update-everything.desktop" "$HOME/Desktop/update-everything.desktop"
+chmod +x "$HOME/Desktop/update-everything.desktop"
+
 update-desktop-database "$APP_DIR" 2>/dev/null || true
 
-# Step 10
+# Step 11
 step "Configuring Custom LXQt Keyboard Shortcuts"
 LXQT_DIR="$HOME/.config/lxqt"
 GKS_FILE="$LXQT_DIR/globalkeyshortcuts.conf"
@@ -239,7 +267,7 @@ Exec=qterminal
 EOF
 fi
 
-# Step 11
+# Step 12
 step "Setting up Universal Touchpad & Windows-Style Gestures"
 sudo apt install -y libinput-tools xdotool wmctrl
 
@@ -290,7 +318,7 @@ Terminal=false
 X-GNOME-Autostart-enabled=true
 EOF
 
-# Step 12
+# Step 13
 step "Configuring Instant-Launch Icons, Custom Wallpaper & Larger Taskbar"
 WALLPAPER_DIR="$HOME/.local/share/wallpapers"
 mkdir -p "$WALLPAPER_DIR"
@@ -310,17 +338,14 @@ if [[ -d "$HOME/Desktop" ]]; then
   chmod +x "$HOME/Desktop/"*.desktop 2>/dev/null || true
 fi
 
-# Stop pcmanfm-qt and lxqt-panel briefly so they don't overwrite our configs on reboot
 pkill pcmanfm-qt 2>/dev/null || true
 pkill lxqt-panel 2>/dev/null || true
 
-# Apply QuickExec (instant desktop launch), Wallpaper, and larger Taskbar (42px)
 python3 - "$WALLPAPER_PATH" <<'PYEOF'
 import configparser, os, sys
 
 wallpaper = sys.argv[1]
 
-# 1. PCManFM-Qt: Instant desktop icon launch + Wallpaper
 pcman_conf = os.path.expanduser("~/.config/pcmanfm-qt/lxqt/settings.conf")
 os.makedirs(os.path.dirname(pcman_conf), exist_ok=True)
 cfg = configparser.RawConfigParser()
@@ -338,7 +363,6 @@ if wallpaper:
 with open(pcman_conf, "w") as f:
     cfg.write(f, space_around_delimiters=False)
 
-# 2. LXQt Panel: Larger Windows-sized taskbar (42px height, 28px icons)
 panel_conf = os.path.expanduser("~/.config/lxqt/panel.conf")
 os.makedirs(os.path.dirname(panel_conf), exist_ok=True)
 pcfg = configparser.RawConfigParser()
@@ -355,7 +379,7 @@ with open(panel_conf, "w") as f:
     pcfg.write(f, space_around_delimiters=False)
 PYEOF
 
-# Step 13
+# Step 14
 step "Handing Wi-Fi & Ethernet to NetworkManager & Finalizing"
 sudo cp -n /etc/network/interfaces /etc/network/interfaces.bak 2>/dev/null || true
 sudo tee /etc/network/interfaces > /dev/null <<'EOF'
