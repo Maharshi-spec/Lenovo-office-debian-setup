@@ -172,7 +172,7 @@ create_webapp "gphotos"    "Google Photos"   "https://photos.google.com"     "ph
 update-desktop-database "$APP_DIR" 2>/dev/null || true
 
 # Step 10
-step "Configuring Custom LXQt Keyboard Shortcuts (including Super+P for HDMI/Projector)"
+step "Configuring Custom LXQt Keyboard Shortcuts"
 LXQT_DIR="$HOME/.config/lxqt"
 GKS_FILE="$LXQT_DIR/globalkeyshortcuts.conf"
 mkdir -p "$LXQT_DIR"
@@ -226,6 +226,16 @@ if ! grep -q "Meta%2BP.107" "$GKS_FILE" 2>/dev/null; then
 Comment=Display and Projector Settings (HDMI)
 Enabled=true
 Exec=lxqt-config-monitor
+EOF
+fi
+
+if ! grep -q "Control%2BAlt%2BT.108" "$GKS_FILE" 2>/dev/null; then
+  cat >> "$GKS_FILE" <<'EOF'
+
+[Control%2BAlt%2BT.108]
+Comment=Open Terminal (QTerminal)
+Enabled=true
+Exec=qterminal
 EOF
 fi
 
